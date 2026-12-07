@@ -8,6 +8,7 @@ const {
   getVerifiedPlayersForAdmin,
   creditTestDeposit,
   debitStake,
+  refundStake,
 } = require('../repositories/playerRepository');
 const {
   MAX_TEST_DEPOSIT_AMOUNT,
@@ -167,6 +168,34 @@ router.post('/wallet/stakes/debit', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid stake debit request.' });
     }
     res.json(await debitStake({ telegramId: playerId, amount, idempotencyKey }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/wallet/stakes/refund', async (req, res, next) => {
+  try {
+    const { telegramId, amount, originalIdempotencyKey, idempotencyKey } = req.body || {};
+    const playerId = String(telegramId || '');
+    const originalKeyMatch = typeof originalIdempotencyKey === 'string'
+      ? /^stake:(\d+):(\d+)$/.exec(originalIdempotencyKey)
+      : null;
+    const refundKeyMatch = typeof idempotencyKey === 'string'
+      ? /^refund:unselected:(\d+):(\d+)$/.exec(idempotencyKey)
+      : null;
+    if (!/^\d{1,20}$/.test(playerId) || !Number.isInteger(amount) ||
+        ![10, 20, 50, 100].includes(amount) ||
+        !originalKeyMatch || originalKeyMatch[2] !== playerId ||
+        !refundKeyMatch || refundKeyMatch[2] !== playerId ||
+        originalKeyMatch[1] !== refundKeyMatch[1]) {
+      return res.status(400).json({ error: 'Invalid room stake refund request.' });
+    }
+    res.json(await refundStake({
+      telegramId: playerId,
+      amount,
+      originalIdempotencyKey,
+      idempotencyKey,
+    }));
   } catch (error) {
     next(error);
   }

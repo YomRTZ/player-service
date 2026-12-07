@@ -45,6 +45,7 @@ app.use((error, _req, res, _next) => {
     PLAYER_BANNED: 403,
     PHONE_NOT_VERIFIED: 403,
     IDEMPOTENCY_CONFLICT: 409,
+    STAKE_NOT_FOUND: 409,
   };
   if (error.message.startsWith('Telegram authentication data')) {
     return res.status(401).json({ error: error.message });

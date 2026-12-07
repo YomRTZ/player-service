@@ -219,6 +219,78 @@ async function debitStake({ telegramId, amount, idempotencyKey }) {
   }
 }
 
+async function refundStake({ telegramId, amount, originalIdempotencyKey, idempotencyKey }) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const playerResult = await client.query(
+      'SELECT balance FROM players WHERE telegram_id = $1 FOR UPDATE',
+      [telegramId]
+    );
+    if (!playerResult.rowCount) {
+      const error = new Error('Player is not registered.');
+      error.code = 'PLAYER_NOT_FOUND';
+      throw error;
+    }
+
+    const original = await client.query(
+      `SELECT telegram_id, amount, type
+       FROM wallet_transactions WHERE idempotency_key = $1`,
+      [originalIdempotencyKey]
+    );
+    if (!original.rowCount) {
+      await client.query('COMMIT');
+      return { balance: Number(playerResult.rows[0].balance), duplicate: false, refunded: false };
+    }
+    if (original.rows[0].telegram_id !== telegramId ||
+        Number(original.rows[0].amount) !== amount ||
+        original.rows[0].type !== 'STAKE_DEDUCT') {
+      const error = new Error('The original stake transaction could not be verified.');
+      error.code = 'STAKE_NOT_FOUND';
+      throw error;
+    }
+
+    const existing = await client.query(
+      `SELECT telegram_id, amount, type
+       FROM wallet_transactions WHERE idempotency_key = $1`,
+      [idempotencyKey]
+    );
+    if (existing.rowCount) {
+      const transaction = existing.rows[0];
+      if (transaction.telegram_id !== telegramId ||
+          Number(transaction.amount) !== amount ||
+          transaction.type !== 'REFUND') {
+        const error = new Error('This refund request was already used for a different transaction.');
+        error.code = 'IDEMPOTENCY_CONFLICT';
+        throw error;
+      }
+      const current = await client.query(
+        'SELECT balance FROM players WHERE telegram_id = $1',
+        [telegramId]
+      );
+      await client.query('COMMIT');
+      return { balance: Number(current.rows[0].balance), duplicate: true, refunded: true };
+    }
+
+    const updated = await client.query(
+      'UPDATE players SET balance = balance + $1 WHERE telegram_id = $2 RETURNING balance',
+      [amount, telegramId]
+    );
+    await client.query(
+      `INSERT INTO wallet_transactions (idempotency_key, telegram_id, type, amount)
+       VALUES ($1, $2, 'REFUND', $3)`,
+      [idempotencyKey, telegramId, amount]
+    );
+    await client.query('COMMIT');
+    return { balance: Number(updated.rows[0].balance), duplicate: false, refunded: true };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
   upsertPlayer,
   registerPlayerWithPhone,
@@ -227,4 +299,5 @@ module.exports = {
   getVerifiedPlayersForAdmin,
   creditTestDeposit,
   debitStake,
+  refundStake,
 };
