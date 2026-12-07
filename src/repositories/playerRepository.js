@@ -65,7 +65,25 @@ async function getPlayerWallet(telegramId) {
   };
 }
 
-async function creditTestDeposit({ telegramId, amount, idempotencyKey }) {
+async function getVerifiedPlayersForAdmin() {
+  const result = await pool.query(
+    `SELECT telegram_id, username, first_name, phone_number, balance
+     FROM players
+     WHERE phone_verified_at IS NOT NULL
+       AND phone_number IS NOT NULL
+       AND is_banned = FALSE
+     ORDER BY first_name, username, telegram_id`
+  );
+  return result.rows.map((player) => ({
+    telegramId: player.telegram_id,
+    username: player.username,
+    firstName: player.first_name,
+    phoneNumber: player.phone_number,
+    balance: Number(player.balance),
+  }));
+}
+
+async function creditTestDeposit({ telegramId, amount, idempotencyKey, adminTelegramId = null }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -93,7 +111,7 @@ async function creditTestDeposit({ telegramId, amount, idempotencyKey }) {
     }
 
     const existing = await client.query(
-      `SELECT telegram_id, amount, type, source
+      `SELECT telegram_id, amount, type, source, admin_telegram_id
        FROM wallet_transactions WHERE idempotency_key = $1`,
       [idempotencyKey]
     );
@@ -102,7 +120,8 @@ async function creditTestDeposit({ telegramId, amount, idempotencyKey }) {
       if (transaction.telegram_id !== telegramId ||
           Number(transaction.amount) !== amount ||
           transaction.type !== 'DEPOSIT' ||
-          transaction.source !== 'TEST') {
+          transaction.source !== 'TEST' ||
+          transaction.admin_telegram_id !== adminTelegramId) {
         const error = new Error('This deposit request was already used for a different transaction.');
         error.code = 'IDEMPOTENCY_CONFLICT';
         throw error;
@@ -122,9 +141,9 @@ async function creditTestDeposit({ telegramId, amount, idempotencyKey }) {
     );
     await client.query(
       `INSERT INTO wallet_transactions
-         (idempotency_key, telegram_id, type, amount, source)
-       VALUES ($1, $2, 'DEPOSIT', $3, 'TEST')`,
-      [idempotencyKey, telegramId, amount]
+         (idempotency_key, telegram_id, type, amount, source, admin_telegram_id)
+       VALUES ($1, $2, 'DEPOSIT', $3, 'TEST', $4)`,
+      [idempotencyKey, telegramId, amount, adminTelegramId]
     );
     await client.query('COMMIT');
     return { balance: Number(updated.rows[0].balance), duplicate: false };
@@ -205,6 +224,7 @@ module.exports = {
   registerPlayerWithPhone,
   getRecentTransactions,
   getPlayerWallet,
+  getVerifiedPlayersForAdmin,
   creditTestDeposit,
   debitStake,
 };

@@ -5,12 +5,14 @@ const {
   upsertPlayer,
   registerPlayerWithPhone,
   getPlayerWallet,
+  getVerifiedPlayersForAdmin,
   creditTestDeposit,
   debitStake,
 } = require('../repositories/playerRepository');
 const {
   MAX_TEST_DEPOSIT_AMOUNT,
   normalizePhoneNumber,
+  parseTestDepositAmount,
   testDepositsEnabled,
 } = require('../domain/playerInput');
 
@@ -98,6 +100,52 @@ router.post('/wallet/test-deposits', async (req, res, next) => {
         telegramId: safeTelegramId,
         amount,
         idempotencyKey,
+      })),
+      testCredit: true,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/admin/players', async (_req, res, next) => {
+  try {
+    res.json({ players: await getVerifiedPlayersForAdmin() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/admin/wallet/test-deposits', async (req, res, next) => {
+  try {
+    if (!testDepositsEnabled()) {
+      return res.status(404).json({ error: 'Test deposits are disabled.' });
+    }
+
+    const { telegramId, amount, adminTelegramId, idempotencyKey } = req.body || {};
+    const safeTelegramId = String(telegramId || '');
+    const safeAdminTelegramId = String(adminTelegramId || '');
+    const safeAmount = parseTestDepositAmount(amount);
+    const keyMatch = typeof idempotencyKey === 'string'
+      ? /^admin-test-deposit:(\d{1,20}):([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(idempotencyKey)
+      : null;
+
+    if (!/^\d{1,20}$/.test(safeTelegramId) ||
+        !/^\d{1,20}$/.test(safeAdminTelegramId) ||
+        safeAmount === null ||
+        !keyMatch ||
+        keyMatch[1] !== safeAdminTelegramId) {
+      return res.status(400).json({
+        error: `Enter a whole-number test amount from 1 to ${MAX_TEST_DEPOSIT_AMOUNT} Birr and select a valid registered player.`,
+      });
+    }
+
+    res.json({
+      ...(await creditTestDeposit({
+        telegramId: safeTelegramId,
+        amount: safeAmount,
+        idempotencyKey,
+        adminTelegramId: safeAdminTelegramId,
       })),
       testCredit: true,
     });
