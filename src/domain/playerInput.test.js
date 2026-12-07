@@ -1,0 +1,25 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  normalizePhoneNumber,
+  parseTestDepositAmount,
+  testDepositsEnabled,
+} = require('./playerInput');
+
+test('normalizes and validates a Telegram-shared international phone number', () => {
+  assert.equal(normalizePhoneNumber('+251 91-234-5678'), '+251912345678');
+  assert.equal(normalizePhoneNumber('0912345678'), null);
+});
+
+test('accepts only whole test deposits within the allowed amount', () => {
+  assert.equal(parseTestDepositAmount('1000'), 1000);
+  assert.equal(parseTestDepositAmount('0'), null);
+  assert.equal(parseTestDepositAmount('10000.50'), null);
+  assert.equal(parseTestDepositAmount('10001'), null);
+});
+
+test('enables test deposits only when both development safeguards are set', () => {
+  assert.equal(testDepositsEnabled({ NODE_ENV: 'development', ENABLE_TEST_DEPOSITS: 'true' }), true);
+  assert.equal(testDepositsEnabled({ NODE_ENV: 'production', ENABLE_TEST_DEPOSITS: 'true' }), false);
+  assert.equal(testDepositsEnabled({ NODE_ENV: 'development', ENABLE_TEST_DEPOSITS: 'false' }), false);
+});

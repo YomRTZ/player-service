@@ -1,0 +1,210 @@
+const pool = require('../config/database');
+
+async function upsertPlayer(user) {
+  const result = await pool.query(
+    `INSERT INTO players (telegram_id, username, first_name)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (telegram_id) DO UPDATE
+       SET username = EXCLUDED.username,
+           first_name = EXCLUDED.first_name
+     RETURNING telegram_id, username, first_name, balance, is_banned,
+               phone_number, phone_verified_at`,
+    [user.telegramId, user.username, user.firstName]
+  );
+  return result.rows[0];
+}
+
+async function registerPlayerWithPhone(user, phoneNumber) {
+  const result = await pool.query(
+    `INSERT INTO players
+       (telegram_id, username, first_name, phone_number, phone_verified_at)
+     VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
+     ON CONFLICT (telegram_id) DO UPDATE
+       SET username = EXCLUDED.username,
+           first_name = EXCLUDED.first_name,
+           phone_number = EXCLUDED.phone_number,
+           phone_verified_at = CURRENT_TIMESTAMP
+     RETURNING telegram_id, username, first_name, balance, is_banned,
+               phone_number, phone_verified_at`,
+    [user.telegramId, user.username, user.firstName, phoneNumber]
+  );
+  return result.rows[0];
+}
+
+async function getRecentTransactions(telegramId) {
+  const result = await pool.query(
+    `SELECT id, type, amount, source, created_at
+     FROM wallet_transactions
+     WHERE telegram_id = $1
+     ORDER BY created_at DESC, id DESC
+     LIMIT 50`,
+    [telegramId]
+  );
+  return result.rows;
+}
+
+async function getPlayerWallet(telegramId) {
+  const result = await pool.query(
+    `SELECT balance, is_banned, phone_verified_at
+     FROM players WHERE telegram_id = $1`,
+    [telegramId]
+  );
+  if (!result.rowCount) {
+    const error = new Error('Register with the bot before checking your balance.');
+    error.code = 'PLAYER_NOT_FOUND';
+    throw error;
+  }
+  if (result.rows[0].is_banned) {
+    const error = new Error('This account cannot access its wallet.');
+    error.code = 'PLAYER_BANNED';
+    throw error;
+  }
+  return {
+    balance: Number(result.rows[0].balance),
+    phoneVerified: Boolean(result.rows[0].phone_verified_at),
+  };
+}
+
+async function creditTestDeposit({ telegramId, amount, idempotencyKey }) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const playerResult = await client.query(
+      `SELECT balance, is_banned, phone_verified_at
+       FROM players WHERE telegram_id = $1 FOR UPDATE`,
+      [telegramId]
+    );
+    if (!playerResult.rowCount) {
+      const error = new Error('Register and verify your phone number with the bot first.');
+      error.code = 'PLAYER_NOT_FOUND';
+      throw error;
+    }
+
+    const player = playerResult.rows[0];
+    if (player.is_banned) {
+      const error = new Error('This account cannot receive wallet credits.');
+      error.code = 'PLAYER_BANNED';
+      throw error;
+    }
+    if (!player.phone_verified_at) {
+      const error = new Error('Share your own Telegram phone contact with the bot before depositing.');
+      error.code = 'PHONE_NOT_VERIFIED';
+      throw error;
+    }
+
+    const existing = await client.query(
+      `SELECT telegram_id, amount, type, source
+       FROM wallet_transactions WHERE idempotency_key = $1`,
+      [idempotencyKey]
+    );
+    if (existing.rowCount) {
+      const transaction = existing.rows[0];
+      if (transaction.telegram_id !== telegramId ||
+          Number(transaction.amount) !== amount ||
+          transaction.type !== 'DEPOSIT' ||
+          transaction.source !== 'TEST') {
+        const error = new Error('This deposit request was already used for a different transaction.');
+        error.code = 'IDEMPOTENCY_CONFLICT';
+        throw error;
+      }
+      const current = await client.query(
+        'SELECT balance FROM players WHERE telegram_id = $1',
+        [telegramId]
+      );
+      await client.query('COMMIT');
+      return { balance: Number(current.rows[0].balance), duplicate: true };
+    }
+
+    const updated = await client.query(
+      `UPDATE players SET balance = balance + $1
+       WHERE telegram_id = $2 RETURNING balance`,
+      [amount, telegramId]
+    );
+    await client.query(
+      `INSERT INTO wallet_transactions
+         (idempotency_key, telegram_id, type, amount, source)
+       VALUES ($1, $2, 'DEPOSIT', $3, 'TEST')`,
+      [idempotencyKey, telegramId, amount]
+    );
+    await client.query('COMMIT');
+    return { balance: Number(updated.rows[0].balance), duplicate: false };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function debitStake({ telegramId, amount, idempotencyKey }) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const playerResult = await client.query(
+      'SELECT balance, is_banned FROM players WHERE telegram_id = $1 FOR UPDATE',
+      [telegramId]
+    );
+    if (!playerResult.rowCount) {
+      const notFound = new Error('Player is not registered.');
+      notFound.code = 'PLAYER_NOT_FOUND';
+      throw notFound;
+    }
+
+    const existing = await client.query(
+      `SELECT telegram_id, amount, type
+       FROM wallet_transactions WHERE idempotency_key = $1`,
+      [idempotencyKey]
+    );
+
+    if (existing.rowCount) {
+      const transaction = existing.rows[0];
+      if (transaction.telegram_id !== telegramId || Number(transaction.amount) !== amount || transaction.type !== 'STAKE_DEDUCT') {
+        const conflict = new Error('Idempotency key was already used for a different transaction.');
+        conflict.code = 'IDEMPOTENCY_CONFLICT';
+        throw conflict;
+      }
+      const current = await client.query('SELECT balance FROM players WHERE telegram_id = $1', [telegramId]);
+      await client.query('COMMIT');
+      return { balance: Number(current.rows[0].balance), duplicate: true };
+    }
+
+    const player = playerResult.rows[0];
+    if (player.is_banned) {
+      const banned = new Error('This player cannot join games.');
+      banned.code = 'PLAYER_BANNED';
+      throw banned;
+    }
+    if (Number(player.balance) < amount) {
+      const insufficient = new Error('Insufficient Birr balance.');
+      insufficient.code = 'INSUFFICIENT_BALANCE';
+      insufficient.balance = Number(player.balance);
+      throw insufficient;
+    }
+
+    const updated = await client.query(
+      'UPDATE players SET balance = balance - $1 WHERE telegram_id = $2 RETURNING balance',
+      [amount, telegramId]
+    );
+    await client.query(
+      `INSERT INTO wallet_transactions (idempotency_key, telegram_id, type, amount)
+       VALUES ($1, $2, 'STAKE_DEDUCT', $3)`,
+      [idempotencyKey, telegramId, amount]
+    );
+    await client.query('COMMIT');
+    return { balance: Number(updated.rows[0].balance), duplicate: false };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = {
+  upsertPlayer,
+  registerPlayerWithPhone,
+  getRecentTransactions,
+  getPlayerWallet,
+  creditTestDeposit,
+  debitStake,
+};
