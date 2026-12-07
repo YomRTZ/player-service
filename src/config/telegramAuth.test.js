@@ -14,7 +14,7 @@ function signedInitData(user, authDate) {
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, value]) => `${key}=${value}`)
     .join('\n');
-  const secretKey = createHmac('sha256', botToken).update('WebAppData').digest();
+  const secretKey = createHmac('sha256', 'WebAppData').update(botToken).digest();
   const hash = createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
   values.set('hash', hash);
   return new URLSearchParams(values).toString();
@@ -28,6 +28,16 @@ test('verifies Telegram initData and extracts a safe player identity', () => {
   );
 
   assert.deepEqual(verifyTelegramInitData(initData, botToken, now), {
+    telegramId: '987654321',
+    username: 'bingo_player',
+    firstName: 'Bingo',
+  });
+});
+
+test('verifies Telegram initData against a fixed HMAC test vector', () => {
+  const initData = 'auth_date=1800000000&user=%7B%22id%22%3A987654321%2C%22username%22%3A%22bingo_player%22%2C%22first_name%22%3A%22Bingo%22%7D&hash=f101c804d68a5ac78e9f48b6b8ffdbfd369d3d916d3aa877f80ab112beafcbff';
+
+  assert.deepEqual(verifyTelegramInitData(initData, botToken, 1_800_000_000), {
     telegramId: '987654321',
     username: 'bingo_player',
     firstName: 'Bingo',
