@@ -25,8 +25,8 @@ test('enables test deposits only when both development safeguards are set', () =
   assert.equal(testDepositsEnabled({ NODE_ENV: 'development', ENABLE_TEST_DEPOSITS: 'false' }), false);
 });
 
-test('enables admin-only demo credits through the explicit feature flag', () => {
+test('enables admin-only demo credits by default and supports explicitly disabling them', () => {
+  assert.equal(adminTestCreditsEnabled({ NODE_ENV: 'production' }), true);
   assert.equal(adminTestCreditsEnabled({ NODE_ENV: 'production', ENABLE_ADMIN_TEST_CREDITS: 'true' }), true);
   assert.equal(adminTestCreditsEnabled({ NODE_ENV: 'production', ENABLE_ADMIN_TEST_CREDITS: 'false' }), false);
-  assert.equal(adminTestCreditsEnabled({ NODE_ENV: 'production' }), false);
 });

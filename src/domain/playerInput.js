@@ -18,7 +18,7 @@ function testDepositsEnabled(env = process.env) {
 }
 
 function adminTestCreditsEnabled(env = process.env) {
-  return env.ENABLE_ADMIN_TEST_CREDITS === 'true';
+  return env.ENABLE_ADMIN_TEST_CREDITS !== 'false';
 }
 
 module.exports = {
