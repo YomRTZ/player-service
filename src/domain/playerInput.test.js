@@ -4,6 +4,7 @@ const {
   normalizePhoneNumber,
   parseTestDepositAmount,
   testDepositsEnabled,
+  adminTestCreditsEnabled,
 } = require('./playerInput');
 
 test('normalizes and validates a Telegram-shared international phone number', () => {
@@ -22,4 +23,10 @@ test('enables test deposits only when both development safeguards are set', () =
   assert.equal(testDepositsEnabled({ NODE_ENV: 'development', ENABLE_TEST_DEPOSITS: 'true' }), true);
   assert.equal(testDepositsEnabled({ NODE_ENV: 'production', ENABLE_TEST_DEPOSITS: 'true' }), false);
   assert.equal(testDepositsEnabled({ NODE_ENV: 'development', ENABLE_TEST_DEPOSITS: 'false' }), false);
+});
+
+test('enables admin-only demo credits through the explicit feature flag', () => {
+  assert.equal(adminTestCreditsEnabled({ NODE_ENV: 'production', ENABLE_ADMIN_TEST_CREDITS: 'true' }), true);
+  assert.equal(adminTestCreditsEnabled({ NODE_ENV: 'production', ENABLE_ADMIN_TEST_CREDITS: 'false' }), false);
+  assert.equal(adminTestCreditsEnabled({ NODE_ENV: 'production' }), false);
 });

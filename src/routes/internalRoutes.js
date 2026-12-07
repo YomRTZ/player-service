@@ -14,6 +14,7 @@ const {
   normalizePhoneNumber,
   parseTestDepositAmount,
   testDepositsEnabled,
+  adminTestCreditsEnabled,
 } = require('../domain/playerInput');
 
 const router = express.Router();
@@ -118,7 +119,7 @@ router.get('/admin/players', async (_req, res, next) => {
 
 router.post('/admin/wallet/test-deposits', async (req, res, next) => {
   try {
-    if (!testDepositsEnabled()) {
+    if (!adminTestCreditsEnabled()) {
       return res.status(404).json({ error: 'Test deposits are disabled.' });
     }
 

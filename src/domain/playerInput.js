@@ -17,9 +17,14 @@ function testDepositsEnabled(env = process.env) {
   return env.NODE_ENV === 'development' && env.ENABLE_TEST_DEPOSITS === 'true';
 }
 
+function adminTestCreditsEnabled(env = process.env) {
+  return env.ENABLE_ADMIN_TEST_CREDITS === 'true';
+}
+
 module.exports = {
   MAX_TEST_DEPOSIT_AMOUNT,
   normalizePhoneNumber,
   parseTestDepositAmount,
   testDepositsEnabled,
+  adminTestCreditsEnabled,
 };
