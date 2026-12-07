@@ -25,7 +25,7 @@ function verifyTelegramInitData(initData, botToken, nowSeconds = Math.floor(Date
   }
 
   const dataCheckString = [...values.entries()]
-    .filter(([key]) => key !== 'hash' && key !== 'signature')
+    .filter(([key]) => key !== 'hash')
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, value]) => `${key}=${value}`)
     .join('\n');

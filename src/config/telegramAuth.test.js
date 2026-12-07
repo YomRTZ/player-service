@@ -44,6 +44,16 @@ test('verifies Telegram initData against a fixed HMAC test vector', () => {
   });
 });
 
+test('includes Telegram signature in the bot-token HMAC check string', () => {
+  const initData = 'auth_date=1800000000&signature=abc123_-&user=%7B%22id%22%3A987654321%2C%22username%22%3A%22bingo_player%22%2C%22first_name%22%3A%22Bingo%22%7D&hash=d036840e8f8cf807d73529d84ce5b0019dc232e84970a5aadbf4ae52c6a86a52';
+
+  assert.deepEqual(verifyTelegramInitData(initData, botToken, 1_800_000_000), {
+    telegramId: '987654321',
+    username: 'bingo_player',
+    firstName: 'Bingo',
+  });
+});
+
 test('rejects tampered and expired Telegram initData', () => {
   const now = 1_800_000_000;
   const signed = signedInitData({ id: 987654321 }, now);
