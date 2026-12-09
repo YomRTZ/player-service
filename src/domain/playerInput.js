@@ -2,7 +2,12 @@ const MAX_TEST_DEPOSIT_AMOUNT = 10000;
 
 function normalizePhoneNumber(value) {
   if (typeof value !== 'string') return null;
-  const phoneNumber = value.replace(/[\s()-]/g, '');
+  let phoneNumber = value.replace(/[\s()-]/g, '');
+  if (/^0[79]\d{8}$/.test(phoneNumber)) {
+    phoneNumber = `+251${phoneNumber.slice(1)}`;
+  } else if (/^251[79]\d{8}$/.test(phoneNumber)) {
+    phoneNumber = `+${phoneNumber}`;
+  }
   return /^\+[1-9]\d{7,14}$/.test(phoneNumber) ? phoneNumber : null;
 }
 

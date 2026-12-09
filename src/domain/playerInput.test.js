@@ -9,7 +9,10 @@ const {
 
 test('normalizes and validates a Telegram-shared international phone number', () => {
   assert.equal(normalizePhoneNumber('+251 91-234-5678'), '+251912345678');
-  assert.equal(normalizePhoneNumber('0912345678'), null);
+  assert.equal(normalizePhoneNumber('0912345678'), '+251912345678');
+  assert.equal(normalizePhoneNumber('251 91-234-5678'), '+251912345678');
+  assert.equal(normalizePhoneNumber('0712345678'), '+251712345678');
+  assert.equal(normalizePhoneNumber('1234567890'), null);
 });
 
 test('accepts only whole test deposits within the allowed amount', () => {

@@ -53,13 +53,18 @@ router.post('/players/register-contact', async (req, res, next) => {
   try {
     const { telegramId, username, firstName, phoneNumber } = req.body || {};
     const safeTelegramId = String(telegramId || '');
-    const safeFirstName = typeof firstName === 'string' ? firstName.trim() : '';
+    const rawFirstName = typeof firstName === 'string' ? firstName.trim() : '';
+    const safeFirstName = rawFirstName || 'Player';
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
-    if (!/^\d{1,20}$/.test(safeTelegramId) || !safeFirstName || safeFirstName.length > 100 ||
+    if (!/^\d{1,20}$/.test(safeTelegramId) || safeFirstName.length > 100 ||
         (username !== null && username !== undefined &&
-          (typeof username !== 'string' || username.length > 100)) ||
-        !normalizedPhone) {
-      return res.status(400).json({ error: 'A valid Telegram identity and shared phone number are required.' });
+          (typeof username !== 'string' || username.length > 100))) {
+      return res.status(400).json({ error: 'A valid Telegram identity is required.' });
+    }
+    if (!normalizedPhone) {
+      return res.status(400).json({
+        error: 'The shared phone number is not in a supported format. Please share your Telegram contact again.',
+      });
     }
 
     const player = await registerPlayerWithPhone({
