@@ -19,7 +19,7 @@ function parseTestDepositAmount(value) {
 }
 
 function testDepositsEnabled(env = process.env) {
-  return env.NODE_ENV === 'development' && env.ENABLE_TEST_DEPOSITS === 'true';
+  return env.ENABLE_TEST_DEPOSITS === 'true';
 }
 
 function adminTestCreditsEnabled(env = process.env) {

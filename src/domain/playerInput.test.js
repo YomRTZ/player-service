@@ -22,10 +22,12 @@ test('accepts only whole test deposits within the allowed amount', () => {
   assert.equal(parseTestDepositAmount('10001'), null);
 });
 
-test('enables test deposits only when both development safeguards are set', () => {
+test('enables test deposits when ENABLE_TEST_DEPOSITS is true, regardless of NODE_ENV', () => {
+  assert.equal(testDepositsEnabled({ ENABLE_TEST_DEPOSITS: 'true' }), true);
+  assert.equal(testDepositsEnabled({ NODE_ENV: 'production', ENABLE_TEST_DEPOSITS: 'true' }), true);
   assert.equal(testDepositsEnabled({ NODE_ENV: 'development', ENABLE_TEST_DEPOSITS: 'true' }), true);
-  assert.equal(testDepositsEnabled({ NODE_ENV: 'production', ENABLE_TEST_DEPOSITS: 'true' }), false);
-  assert.equal(testDepositsEnabled({ NODE_ENV: 'development', ENABLE_TEST_DEPOSITS: 'false' }), false);
+  assert.equal(testDepositsEnabled({ ENABLE_TEST_DEPOSITS: 'false' }), false);
+  assert.equal(testDepositsEnabled({}), false);
 });
 
 test('enables admin-only demo credits by default and supports explicitly disabling them', () => {
