@@ -67,7 +67,12 @@ async function start() {
   }
 
   await runMigrations();
-  app.listen(PORT, () => console.log(`player-service running on port ${PORT}`));
+  app.listen(PORT, () => {
+    console.log(`player-service running on port ${PORT}`);
+    setInterval(() => {
+      fetch(`http://127.0.0.1:${PORT}/health`).catch(() => {});
+    }, 4 * 60 * 1000);
+  });
 }
 
 start().catch((error) => {
