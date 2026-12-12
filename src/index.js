@@ -2,7 +2,9 @@ const express = require('express');
 const playerRoutes = require('./routes/playerRoutes');
 const internalRoutes = require('./routes/internalRoutes');
 const runMigrations = require('./config/runMigrations');
+const dotenv = require('dotenv');
 
+dotenv.config();
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
