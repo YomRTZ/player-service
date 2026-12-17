@@ -1,6 +1,6 @@
 const express = require('express');
 const { verifyTelegramInitData } = require('../config/telegramAuth');
-const { upsertPlayer, getRecentTransactions, registerPlayerWithPhone } = require('../repositories/playerRepository');
+const { upsertPlayer, getRecentTransactions, registerPlayerWithPhone, getPlayerStats } = require('../repositories/playerRepository');
 const { normalizePhoneNumber } = require('../domain/playerInput');
 
 const router = express.Router();
@@ -13,7 +13,10 @@ router.get('/me', async (req, res, next) => {
     );
     const player = await upsertPlayer(identity);
     if (player.is_banned) return res.status(403).json({ error: 'This account cannot play.' });
-    const transactions = await getRecentTransactions(player.telegram_id);
+    const [transactions, stats] = await Promise.all([
+      getRecentTransactions(player.telegram_id),
+      getPlayerStats(player.telegram_id),
+    ]);
 
     res.json({
       telegramId: player.telegram_id,
@@ -22,6 +25,7 @@ router.get('/me', async (req, res, next) => {
       balance: Number(player.balance),
       phoneNumber: player.phone_number,
       phoneVerified: Boolean(player.phone_verified_at),
+      gamesWon: stats.gamesWon,
       transactions: transactions.map((transaction) => ({
         type: transaction.type === 'DEPOSIT'
           ? (transaction.source === 'TEST' ? 'Test Deposit' : 'Deposit')

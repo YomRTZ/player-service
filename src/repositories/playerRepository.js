@@ -43,7 +43,18 @@ async function getRecentTransactions(telegramId) {
   return result.rows;
 }
 
-async function getPlayerWallet(telegramId) {
+async function getPlayerStats(telegramId) {
+  const result = await pool.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE type = 'WIN_CREDIT')::int AS games_won
+     FROM wallet_transactions
+     WHERE telegram_id = $1`,
+    [telegramId]
+  );
+  return {
+    gamesWon: result.rows[0]?.games_won ?? 0,
+  };
+}
   const result = await pool.query(
     `SELECT balance, is_banned, phone_verified_at
      FROM players WHERE telegram_id = $1`,
@@ -364,6 +375,7 @@ module.exports = {
   upsertPlayer,
   registerPlayerWithPhone,
   getRecentTransactions,
+  getPlayerStats,
   getPlayerWallet,
   getVerifiedPlayersForAdmin,
   creditTestDeposit,
