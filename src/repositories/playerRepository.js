@@ -55,6 +55,8 @@ async function getPlayerStats(telegramId) {
     gamesWon: result.rows[0]?.games_won ?? 0,
   };
 }
+
+async function getPlayerWallet(telegramId) {
   const result = await pool.query(
     `SELECT balance, is_banned, phone_verified_at
      FROM players WHERE telegram_id = $1`,
