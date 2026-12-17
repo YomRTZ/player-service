@@ -9,6 +9,7 @@ const {
   creditTestDeposit,
   debitStake,
   refundStake,
+  creditWinners,
 } = require('../repositories/playerRepository');
 const {
   MAX_TEST_DEPOSIT_AMOUNT,
@@ -201,6 +202,50 @@ router.post('/wallet/stakes/refund', async (req, res, next) => {
       originalIdempotencyKey,
       idempotencyKey,
     }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/wallet/wins', async (req, res, next) => {
+  try {
+    const { matchId, winners } = req.body || {};
+
+    // Validate matchId is a positive integer.
+    if (!Number.isInteger(matchId) || matchId <= 0) {
+      return res.status(400).json({ error: 'Invalid match ID.' });
+    }
+
+    // winners must be a non-empty array of valid entries.
+    if (!Array.isArray(winners) || winners.length === 0 || winners.length > 100) {
+      return res.status(400).json({ error: 'winners must be a non-empty array.' });
+    }
+
+    for (const w of winners) {
+      const playerId = String(w?.telegramId || '');
+      // Amount must be a positive number (can be fractional after split).
+      const amt = Number(w?.amount);
+      const keyMatch = typeof w?.idempotencyKey === 'string'
+        ? /^win:(\d+):(\d+)$/.exec(w.idempotencyKey)
+        : null;
+      if (
+        !/^\d{1,20}$/.test(playerId) ||
+        !Number.isFinite(amt) || amt <= 0 ||
+        !keyMatch ||
+        Number(keyMatch[1]) !== matchId
+      ) {
+        return res.status(400).json({ error: 'Invalid winner entry.' });
+      }
+    }
+
+    const results = await creditWinners(
+      winners.map((w) => ({
+        telegramId: String(w.telegramId),
+        amount: Number(w.amount),
+        idempotencyKey: w.idempotencyKey,
+      }))
+    );
+    res.json({ matchId, results });
   } catch (error) {
     next(error);
   }

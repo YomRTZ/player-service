@@ -1,12 +1,22 @@
 const express = require('express');
+const pinoHttp = require('pino-http');
 const playerRoutes = require('./routes/playerRoutes');
 const internalRoutes = require('./routes/internalRoutes');
 const runMigrations = require('./config/runMigrations');
+const pool = require('./config/database');
+
+const logger = pinoHttp({
+  name: 'player-service',
+  level: process.env.LOG_LEVEL || 'info',
+  // Skip health-check noise in logs
+  autoLogging: { ignore: (req) => req.url === '/health' },
+});
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 
 app.disable('x-powered-by');
+app.use(logger);
 app.use(express.json({ limit: '32kb' }));
 const allowedOrigins = [...new Set([
   ...(process.env.WEB_APP_ORIGIN || '').split(','),
@@ -58,6 +68,8 @@ app.use((error, _req, res, _next) => {
   });
 });
 
+let httpServer;
+
 async function start() {
   if (!process.env.TELEGRAM_BOT_TOKEN) {
     throw new Error('TELEGRAM_BOT_TOKEN is required to verify Telegram Mini App users.');
@@ -67,11 +79,8 @@ async function start() {
   }
 
   await runMigrations();
-  app.listen(PORT, () => {
+  httpServer = app.listen(PORT, () => {
     console.log(`player-service running on port ${PORT}`);
-    setInterval(() => {
-      fetch(`http://127.0.0.1:${PORT}/health`).catch(() => {});
-    }, 4 * 60 * 1000);
   });
 }
 
@@ -79,3 +88,19 @@ start().catch((error) => {
   console.error('[player-service] Startup error:', error);
   process.exit(1);
 });
+
+function shutdown(signal) {
+  console.log(`[player-service] ${signal} received — shutting down gracefully`);
+  httpServer.close(() => {
+    pool.end()
+      .then(() => process.exit(0))
+      .catch((err) => {
+        console.error('[player-service] Error during shutdown:', err);
+        process.exit(1);
+      });
+  });
+  // Force-exit after 10 s if connections don't drain
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT',  () => shutdown('SIGINT'));

@@ -291,6 +291,75 @@ async function refundStake({ telegramId, amount, originalIdempotencyKey, idempot
   }
 }
 
+/**
+ * creditWinners
+ *
+ * Credits prize money to one or more winners in a single transaction.
+ * Each winner entry must carry a unique idempotency key so a retry
+ * after a crash never double-pays.
+ *
+ * @param {Array<{telegramId, amount, idempotencyKey}>} winners
+ * @returns {Array<{telegramId, balance, duplicate}>}
+ */
+async function creditWinners(winners) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const results = [];
+
+    for (const winner of winners) {
+      const { telegramId, amount, idempotencyKey } = winner;
+
+      // Idempotency check — safe to retry if the process crashed mid-loop.
+      const existing = await client.query(
+        `SELECT telegram_id, amount, type
+         FROM wallet_transactions WHERE idempotency_key = $1`,
+        [idempotencyKey]
+      );
+      if (existing.rowCount) {
+        const tx = existing.rows[0];
+        if (tx.telegram_id !== telegramId ||
+            Number(tx.amount) !== amount ||
+            tx.type !== 'WIN_CREDIT') {
+          const error = new Error('Idempotency key was already used for a different win transaction.');
+          error.code = 'IDEMPOTENCY_CONFLICT';
+          throw error;
+        }
+        const current = await client.query(
+          'SELECT balance FROM players WHERE telegram_id = $1',
+          [telegramId]
+        );
+        results.push({ telegramId, balance: Number(current.rows[0].balance), duplicate: true });
+        continue;
+      }
+
+      const updated = await client.query(
+        'UPDATE players SET balance = balance + $1 WHERE telegram_id = $2 RETURNING balance',
+        [amount, telegramId]
+      );
+      if (!updated.rowCount) {
+        const error = new Error(`Winner ${telegramId} not found.`);
+        error.code = 'PLAYER_NOT_FOUND';
+        throw error;
+      }
+      await client.query(
+        `INSERT INTO wallet_transactions (idempotency_key, telegram_id, type, amount)
+         VALUES ($1, $2, 'WIN_CREDIT', $3)`,
+        [idempotencyKey, telegramId, amount]
+      );
+      results.push({ telegramId, balance: Number(updated.rows[0].balance), duplicate: false });
+    }
+
+    await client.query('COMMIT');
+    return results;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
   upsertPlayer,
   registerPlayerWithPhone,
@@ -300,4 +369,5 @@ module.exports = {
   creditTestDeposit,
   debitStake,
   refundStake,
+  creditWinners,
 };
