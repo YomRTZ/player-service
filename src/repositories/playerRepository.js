@@ -304,16 +304,7 @@ async function refundStake({ telegramId, amount, originalIdempotencyKey, idempot
   }
 }
 
-/**
- * creditWinners
- *
- * Credits prize money to one or more winners in a single transaction.
- * Each winner entry must carry a unique idempotency key so a retry
- * after a crash never double-pays.
- *
- * @param {Array<{telegramId, amount, idempotencyKey}>} winners
- * @returns {Array<{telegramId, balance, duplicate}>}
- */
+// Credits prize money to winners in one transaction; per-winner idempotency keys prevent double-pays.
 async function creditWinners(winners) {
   const client = await pool.connect();
   try {
