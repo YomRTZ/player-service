@@ -28,7 +28,7 @@ function mapDepositRequest(row, { includeScreenshot = false, includePlayer = fal
     methodType: row.method_type,
     accountLabel: row.account_label,
     accountValue: row.account_value,
-    amount: Number(row.amount),
+    amount: row.amount === null || row.amount === undefined ? null : Number(row.amount),
     paymentReference: row.payment_reference || null,
     hasScreenshot: Boolean(row.has_screenshot ?? row.screenshot_data),
     screenshotMime: row.screenshot_mime || null,
@@ -207,7 +207,8 @@ async function createDepositRequest({
     );
     if (existing.rowCount) {
       const row = existing.rows[0];
-      if (row.telegram_id !== telegramId || Number(row.amount) !== amount) {
+      const existingAmount = row.amount === null || row.amount === undefined ? null : Number(row.amount);
+      if (row.telegram_id !== telegramId || existingAmount !== amount) {
         const conflict = new Error('This deposit request ID was already used.');
         conflict.code = 'IDEMPOTENCY_CONFLICT';
         throw conflict;
@@ -400,7 +401,7 @@ async function getAdminDepositRequestById(id) {
   return mapDepositRequest(result.rows[0], { includeScreenshot: true, includePlayer: true });
 }
 
-async function reviewDepositRequest({ id, action, adminTelegramId, rejectionReason = null }) {
+async function reviewDepositRequest({ id, action, adminTelegramId, rejectionReason = null, amount = null }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -430,8 +431,17 @@ async function reviewDepositRequest({ id, action, adminTelegramId, rejectionReas
 
     let walletTransactionId = null;
     let newBalance = null;
+    let approvedAmount = null;
 
     if (action === 'approve') {
+      const existingAmount = deposit.amount === null || deposit.amount === undefined ? null : Number(deposit.amount);
+      approvedAmount = existingAmount !== null ? existingAmount : amount;
+      if (approvedAmount === null || approvedAmount === undefined || !Number.isFinite(approvedAmount) || approvedAmount <= 0) {
+        const err = new Error('Enter the verified deposit amount before approving.');
+        err.code = 'DEPOSIT_AMOUNT_REQUIRED';
+        throw err;
+      }
+
       const playerResult = await client.query(
         'SELECT balance, is_banned FROM players WHERE telegram_id = $1 FOR UPDATE',
         [deposit.telegram_id]
@@ -453,13 +463,13 @@ async function reviewDepositRequest({ id, action, adminTelegramId, rejectionReas
            (idempotency_key, telegram_id, type, amount, source, admin_telegram_id)
          VALUES ($1, $2, 'DEPOSIT', $3, 'PAYMENT', $4)
          RETURNING id`,
-        [idempotencyKey, deposit.telegram_id, deposit.amount, adminTelegramId]
+        [idempotencyKey, deposit.telegram_id, approvedAmount, adminTelegramId]
       );
       walletTransactionId = txInsert.rows[0].id;
 
       const updatedPlayer = await client.query(
         'UPDATE players SET balance = balance + $1 WHERE telegram_id = $2 RETURNING balance',
-        [deposit.amount, deposit.telegram_id]
+        [approvedAmount, deposit.telegram_id]
       );
       newBalance = Number(updatedPlayer.rows[0].balance);
     }
@@ -468,17 +478,19 @@ async function reviewDepositRequest({ id, action, adminTelegramId, rejectionReas
     const updatedDeposit = await client.query(
       `UPDATE deposit_requests
        SET status = $1,
-           rejection_reason = $2,
-           reviewed_by = $3,
+           amount = COALESCE(amount, $2),
+           rejection_reason = $3,
+           reviewed_by = $4,
            reviewed_at = CURRENT_TIMESTAMP,
-           wallet_transaction_id = $4
-       WHERE id = $5
+           wallet_transaction_id = $5
+       WHERE id = $6
        RETURNING id, telegram_id, payment_account_id, bank_code, bank_name, method_type,
                  account_label, account_value, amount, payment_reference,
                  screenshot_data, (screenshot_data IS NOT NULL) AS has_screenshot, screenshot_mime,
                  status, rejection_reason, reviewed_by, reviewed_at, wallet_transaction_id, created_at`,
       [
         nextStatus,
+        action === 'approve' ? approvedAmount : null,
         action === 'reject' ? rejectionReason : null,
         adminTelegramId,
         walletTransactionId,

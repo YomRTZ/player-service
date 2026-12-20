@@ -55,6 +55,32 @@ test('validates deposit amount bounds', () => {
   assert.equal(parseDepositAmount('10.123'), null);
 });
 
+test('allows omitting deposit amount and still rejects invalid amounts', () => {
+  const withoutAmount = validateDepositRequestInput({
+    paymentAccountId: 1,
+    paymentReference: 'FT240101ABC',
+    requestId: VALID_UUID,
+  });
+  assert.equal(withoutAmount.ok, true);
+  assert.equal(withoutAmount.data.amount, null);
+
+  const withoutAmountScreenshot = validateDepositRequestInput({
+    paymentAccountId: 2,
+    screenshotData: VALID_PNG_BASE64,
+    requestId: VALID_UUID,
+  });
+  assert.equal(withoutAmountScreenshot.ok, true);
+  assert.equal(withoutAmountScreenshot.data.amount, null);
+
+  const invalidAmount = validateDepositRequestInput({
+    paymentAccountId: 1,
+    amount: 0,
+    paymentReference: 'FT240101ABC',
+    requestId: VALID_UUID,
+  });
+  assert.equal(invalidAmount.ok, false);
+});
+
 test('requires payment account and at least screenshot or payment number', () => {
   const missingProof = validateDepositRequestInput({
     paymentAccountId: 1,

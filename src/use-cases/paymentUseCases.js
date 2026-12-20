@@ -18,7 +18,9 @@ const {
 const {
   validatePaymentAccountInput,
   validateDepositRequestInput,
+  parseDepositAmount,
   normalizeDepositStatus,
+  MAX_DEPOSIT_AMOUNT,
 } = require('../domain/paymentInput');
 
 function badRequest(message) {
@@ -176,7 +178,7 @@ async function getDepositRequestForAdmin(idValue) {
   return { deposit };
 }
 
-async function reviewDepositRequestForAdmin(idValue, { action, adminTelegramId, rejectionReason }) {
+async function reviewDepositRequestForAdmin(idValue, { action, adminTelegramId, rejectionReason, amount }) {
   const id = parsePositiveId(idValue, 'deposit ID');
   const normalizedAction = typeof action === 'string' ? action.trim().toLowerCase() : '';
   if (normalizedAction !== 'approve' && normalizedAction !== 'reject') {
@@ -185,6 +187,14 @@ async function reviewDepositRequestForAdmin(idValue, { action, adminTelegramId, 
   const safeAdminId = String(adminTelegramId || '');
   if (!/^\d{1,20}$/.test(safeAdminId)) {
     throw badRequest('A valid admin Telegram ID is required.');
+  }
+
+  let approvedAmount = null;
+  if (normalizedAction === 'approve' && amount !== undefined && amount !== null && amount !== '') {
+    approvedAmount = parseDepositAmount(amount);
+    if (approvedAmount === null) {
+      throw badRequest(`Enter an amount between 1 and ${MAX_DEPOSIT_AMOUNT.toLocaleString()} Birr.`);
+    }
   }
 
   let cleanReason = null;
@@ -200,6 +210,7 @@ async function reviewDepositRequestForAdmin(idValue, { action, adminTelegramId, 
     action: normalizedAction,
     adminTelegramId: safeAdminId,
     rejectionReason: cleanReason,
+    amount: approvedAmount,
   });
 }
 

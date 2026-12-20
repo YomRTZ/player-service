@@ -258,9 +258,13 @@ function validateDepositRequestInput(input = {}) {
     }
   }
 
-  const amount = parseDepositAmount(input.amount);
-  if (amount === null) {
-    return { ok: false, error: `Enter an amount between 1 and ${MAX_DEPOSIT_AMOUNT.toLocaleString()} Birr.` };
+  const hasAmount = input.amount !== undefined && input.amount !== null && input.amount !== '';
+  let amount = null;
+  if (hasAmount) {
+    amount = parseDepositAmount(input.amount);
+    if (amount === null) {
+      return { ok: false, error: `Enter an amount between 1 and ${MAX_DEPOSIT_AMOUNT.toLocaleString()} Birr.` };
+    }
   }
 
   const requestId = typeof input.requestId === 'string' ? input.requestId.trim() : '';

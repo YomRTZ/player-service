@@ -61,6 +61,7 @@ app.use((error, _req, res, _next) => {
     DUPLICATE_PAYMENT_ACCOUNT: 409,
     DEPOSIT_NOT_FOUND: 404,
     DEPOSIT_ALREADY_REVIEWED: 409,
+    DEPOSIT_AMOUNT_REQUIRED: 400,
   };
   if (error.type === 'entity.too.large') {
     return res.status(413).json({ error: 'Uploaded image is too large. Please choose a smaller screenshot.' });
