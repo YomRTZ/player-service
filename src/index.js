@@ -17,7 +17,7 @@ const PORT = Number(process.env.PORT || 3001);
 
 app.disable('x-powered-by');
 app.use(logger);
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '4mb' }));
 const allowedOrigins = [...new Set([
   ...(process.env.WEB_APP_ORIGIN || '').split(','),
   'http://localhost:5173',
@@ -36,7 +36,7 @@ app.use((req, res, next) => {
     res.set('Access-Control-Allow-Origin', origin);
     res.set('Vary', 'Origin');
     res.set('Access-Control-Allow-Headers', 'Content-Type, X-Telegram-Init-Data');
-    res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
   }
 
   if (req.method === 'OPTIONS') {
@@ -56,11 +56,19 @@ app.use((error, _req, res, _next) => {
     PHONE_NOT_VERIFIED: 403,
     IDEMPOTENCY_CONFLICT: 409,
     STAKE_NOT_FOUND: 409,
+    PAYMENT_ACCOUNT_NOT_FOUND: 404,
+    PAYMENT_ACCOUNT_INACTIVE: 400,
+    DUPLICATE_PAYMENT_ACCOUNT: 409,
+    DEPOSIT_NOT_FOUND: 404,
+    DEPOSIT_ALREADY_REVIEWED: 409,
   };
-  if (error.message.startsWith('Telegram authentication data')) {
+  if (error.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Uploaded image is too large. Please choose a smaller screenshot.' });
+  }
+  if (error.message && error.message.startsWith('Telegram authentication data')) {
     return res.status(401).json({ error: error.message });
   }
-  const status = statusByCode[error.code] || 500;
+  const status = statusByCode[error.code] || error.status || 500;
   if (status === 500) console.error('[player-service] Request error:', error);
   res.status(status).json({
     error: status === 500 ? 'Internal player-service error.' : error.message,

@@ -15,6 +15,15 @@ const {
   processCreditWinners,
   listVerifiedPlayers,
 } = require('../use-cases/playerUseCases');
+const {
+  listAllPaymentAccountsForAdmin,
+  createPaymentAccountForAdmin,
+  updatePaymentAccountForAdmin,
+  deletePaymentAccountForAdmin,
+  listDepositRequestsForAdmin,
+  getDepositRequestForAdmin,
+  reviewDepositRequestForAdmin,
+} = require('../use-cases/paymentUseCases');
 
 const router = express.Router();
 router.use(requireInternalKey);
@@ -123,6 +132,68 @@ router.post('/wallet/stakes/refund', async (req, res, next) => {
 router.post('/wallet/wins', async (req, res, next) => {
   try {
     res.json(await processCreditWinners(req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin payment accounts management (CBE & Dashen Bank phone/account numbers).
+router.get('/admin/payment-accounts', async (_req, res, next) => {
+  try {
+    res.json(await listAllPaymentAccountsForAdmin());
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/admin/payment-accounts', async (req, res, next) => {
+  try {
+    const { adminTelegramId, ...payload } = req.body || {};
+    res.status(201).json(await createPaymentAccountForAdmin(payload, adminTelegramId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/admin/payment-accounts/:id', async (req, res, next) => {
+  try {
+    res.json(await updatePaymentAccountForAdmin(req.params.id, req.body || {}));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/admin/payment-accounts/:id', async (req, res, next) => {
+  try {
+    res.json(await deletePaymentAccountForAdmin(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Admin deposit request queue & review.
+router.get('/admin/deposits', async (req, res, next) => {
+  try {
+    res.json(await listDepositRequestsForAdmin({
+      status: req.query.status,
+      q: req.query.q,
+    }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/admin/deposits/:id', async (req, res, next) => {
+  try {
+    res.json(await getDepositRequestForAdmin(req.params.id));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/admin/deposits/:id/review', async (req, res, next) => {
+  try {
+    res.json(await reviewDepositRequestForAdmin(req.params.id, req.body || {}));
   } catch (error) {
     next(error);
   }
